@@ -2025,17 +2025,17 @@ function initFullGraph(domainList, synapsData = { nodes: [], edges: [] }) {
   });
   svg.call(zoom);
 
-  // Seed initial node positions from cluster centres so sim starts spread out
+  // Seed positions randomly — let links determine final layout organically
   for (const n of nodes) {
-    const cp = CP[n.gk] || {x:.5,y:.5};
-    n.x = cp.x * W + (Math.random()-.5)*40;
-    n.y = cp.y * H + (Math.random()-.5)*40;
+    n.x = W/2 + (Math.random()-.5)*W*.7;
+    n.y = H/2 + (Math.random()-.5)*H*.7;
   }
 
-  // Links — gray transparent, research edges tinted
-  const linkSel = g.append('g').selectAll('line').data(links).join('line')
-    .attr('stroke', d => d.researchEdge ? 'rgba(14,165,233,.35)' : 'rgba(180,190,210,.2)')
-    .attr('stroke-width', d => d.researchEdge ? 1.2 : .9)
+  // Links — curved paths for organic neural feel
+  const linkSel = g.append('g').selectAll('path').data(links).join('path')
+    .attr('fill', 'none')
+    .attr('stroke', d => d.researchEdge ? 'rgba(14,165,233,.55)' : 'rgba(180,190,210,.28)')
+    .attr('stroke-width', d => d.researchEdge ? 1.5 : 1)
     .attr('stroke-dasharray', d => d.researchEdge ? '5,3' : null);
 
   // Glow halos — outer blurred rings behind nodes
@@ -2062,7 +2062,7 @@ function initFullGraph(domainList, synapsData = { nodes: [], edges: [] }) {
   // Highlight helpers
   function resetVis() {
     const k=d3.zoomTransform(svgEl).k;
-    linkSel.attr('stroke','rgba(180,190,210,.2)').attr('stroke-width',.9).attr('opacity',1);
+    linkSel.attr('stroke',d=>d.researchEdge?'rgba(14,165,233,.55)':'rgba(180,190,210,.28)').attr('stroke-width',d=>d.researchEdge?1.5:1).attr('opacity',1);
     nodeSel.attr('opacity',d=>activeTopics.has(d.gk)?(d.status==='aktif'?(d.accessible?1:.45):.18):0);
     haloSel.attr('opacity',d=>activeTopics.has(d.gk)?.07:0);
     labelSel.attr('opacity',d=>activeTopics.has(d.gk)?Math.max(0,Math.min(1,(k-.18)/.35)):0);
@@ -2142,13 +2142,24 @@ function initFullGraph(domainList, synapsData = { nodes: [], edges: [] }) {
   svg.on('click',()=>hideInfo());
   document.getElementById('gm-info-close').addEventListener('click', e=>{ e.stopPropagation(); hideInfo(); });
 
-  // Simulation
+  // Simulation — link-driven layout, no cluster forces
   const sim = d3.forceSimulation(nodes).stop()
-    .force('link', d3.forceLink(links).id(d=>d.id).distance(75).strength(.1))
-    .force('charge', d3.forceManyBody().strength(-220))
-    .force('x', d3.forceX(d=>(CP[d.gk]?.x||.5)*W).strength(.16))
-    .force('y', d3.forceY(d=>(CP[d.gk]?.y||.5)*H).strength(.16))
-    .force('collision', d3.forceCollide(d=>nr(d)+8));
+    .force('link', d3.forceLink(links).id(d=>d.id)
+      .distance(d => {
+        const sIsSmall = d.source?.nodeType==='literature'||d.source?.nodeType==='work';
+        const tIsSmall = d.target?.nodeType==='literature'||d.target?.nodeType==='work';
+        if (sIsSmall && tIsSmall) return 55;   // paper↔work: tight cluster
+        if (sIsSmall || tIsSmall) return 90;   // module↔paper: medium
+        return 140;                             // module↔module: spread out
+      })
+      .strength(d => d.researchEdge ? 0.85 : 0.55)
+    )
+    .force('charge', d3.forceManyBody()
+      .strength(d => nr(d) > 8 ? -420 : -55)  // hub nodes repel strongly, dots gently
+      .distanceMax(350)
+    )
+    .force('center', d3.forceCenter(W/2, H/2).strength(0.04))
+    .force('collision', d3.forceCollide(d=>nr(d)+5));
 
   const drag = d3.drag()
     .on('start',(e,d)=>{ if(!e.active) sim.alphaTarget(.3).restart(); d.fx=d.x;d.fy=d.y; })
@@ -2157,7 +2168,14 @@ function initFullGraph(domainList, synapsData = { nodes: [], edges: [] }) {
   nodeSel.call(drag);
 
   sim.on('tick',()=>{
-    linkSel.attr('x1',d=>d.source.x).attr('y1',d=>d.source.y).attr('x2',d=>d.target.x).attr('y2',d=>d.target.y);
+    linkSel.attr('d', d => {
+      const dx = d.target.x - d.source.x, dy = d.target.y - d.source.y;
+      const len = Math.sqrt(dx*dx + dy*dy) || 1;
+      const curve = Math.min(len * 0.22, 55);   // curve amount proportional to distance
+      const mx = (d.source.x + d.target.x)/2 - (dy/len)*curve;
+      const my = (d.source.y + d.target.y)/2 + (dx/len)*curve;
+      return `M${d.source.x},${d.source.y}Q${mx},${my} ${d.target.x},${d.target.y}`;
+    });
     nodeSel.attr('cx',d=>d.x).attr('cy',d=>d.y);
     haloSel.attr('cx',d=>d.x).attr('cy',d=>d.y);
     labelSel.attr('x',d=>d.x).attr('y',d=>d.y);
