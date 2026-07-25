@@ -47,9 +47,10 @@ td{padding:10px 12px;vertical-align:top}
 .col-status{width:110px}
 .col-year{width:60px;text-align:center}
 .ws-published  {background:#D1FAE5;color:#065F46}
+.ws-accepted   {background:#EDE9FE;color:#6D28D9}
+.ws-under-review{background:#DBEAFE;color:#1E40AF}
 .ws-draft      {background:#FEF3C7;color:#92400E}
 .ws-idea       {background:#F3F4F6;color:#6B7280}
-.ws-under-review{background:#DBEAFE;color:#1E40AF}
 .col-venue{min-width:160px;max-width:240px}
 .col-doi{min-width:160px;max-width:220px}
 .col-authors{min-width:140px;max-width:200px}
@@ -163,7 +164,7 @@ td{padding:10px 12px;vertical-align:top}
 .stat-bar-track{flex:1;height:6px;background:#F0EDE6;border-radius:3px;overflow:hidden}
 .stat-bar-fill{height:100%;border-radius:3px;transition:width .4s ease}
 .stat-bar-count{width:26px;text-align:right;font-weight:600;color:var(--muted);font-size:.72rem}
-.fill-published{background:#22C55E}.fill-draft{background:#F59E0B}.fill-idea{background:#D1D5DB}
+.fill-published{background:#22C55E}.fill-draft{background:#F59E0B}.fill-idea{background:#D1D5DB}.fill-under-review{background:#3B82F6}.fill-accepted{background:#8B5CF6}
 .fill-dissertation{background:#7C3AED}.fill-thesis{background:#DB2777}.fill-article{background:#2563EB}
 .fill-conference_paper{background:#D97706}.fill-book{background:#059669}.fill-report{background:#0284C7}
 .fill-patent{background:#EA580C}.fill-other{background:#6B7280}
@@ -268,6 +269,7 @@ td{padding:10px 12px;vertical-align:top}
           <option value="idea">Idea</option>
           <option value="draft">Draft</option>
           <option value="under-review">Under Review</option>
+          <option value="accepted">Accepted</option>
           <option value="published">Published</option>
         </select>
       </div>
@@ -426,9 +428,9 @@ function renderStats() {
   document.getElementById('statsPanel').style.display = 'grid';
   document.getElementById('statTotalNum').textContent = total;
 
-  const statusOrder = ['published','draft','idea'];
-  const statusLabel = { published:'Published', draft:'Draft', idea:'Idea' };
-  const statusFill  = { published:'fill-published', draft:'fill-draft', idea:'fill-idea' };
+  const statusOrder = ['published','accepted','under-review','draft','idea'];
+  const statusLabel = { published:'Published', accepted:'Accepted', 'under-review':'Under Review', draft:'Draft', idea:'Idea' };
+  const statusFill  = { published:'fill-published', accepted:'fill-accepted', 'under-review':'fill-under-review', draft:'fill-draft', idea:'fill-idea' };
 
   const typeOrder = ['dissertation','thesis','article','conference_paper','book','report','patent','other'];
   const typeLabel = { dissertation:'Disertasi', thesis:'Tesis', article:'Artikel Jurnal',
@@ -461,10 +463,11 @@ function renderStats() {
 // ── STATUS META ──
 function statusMeta(s) {
   const map = {
-    idea:         { label:'Idea',         cls:'ws-idea'        },
-    draft:        { label:'Draft',        cls:'ws-draft'       },
-    'under-review':{ label:'Under Review',cls:'ws-under-review'},
-    published:    { label:'Published',    cls:'ws-published'   },
+    idea:          { label:'Idea',         cls:'ws-idea'        },
+    draft:         { label:'Draft',        cls:'ws-draft'       },
+    'under-review':{ label:'Under Review', cls:'ws-under-review'},
+    accepted:      { label:'Accepted',     cls:'ws-accepted'    },
+    published:     { label:'Published',    cls:'ws-published'   },
   };
   return map[s] || map.idea;
 }
@@ -667,7 +670,7 @@ function toggleExpand(slug) {
 // ── CYCLE STATUS ──
 async function cycleStatus(slug, e) {
   e.stopPropagation();
-  const order = ['idea','draft','under-review','published'];
+  const order = ['idea','draft','under-review','accepted','published'];
   const w = works.find(x => x.slug === slug);
   if (!w) return;
   const next = order[(order.indexOf(w.status||'idea') + 1) % order.length];
