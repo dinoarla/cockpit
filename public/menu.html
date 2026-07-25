@@ -2021,7 +2021,7 @@ function initFullGraph(domainList, synapsData = { nodes: [], edges: [] }) {
     g.attr('transform', e.transform);
     const k = e.transform.k;
     document.getElementById('gm-zoom-val').textContent = Math.round(k*100)+'%';
-    labelSel.attr('opacity', d => activeTopics.has(d.gk) ? Math.max(0,Math.min(1,(k-.18)/.35)) : 0);
+    labelSel.attr('opacity', d => labelOp(d, k));
   });
   svg.call(zoom);
 
@@ -2053,11 +2053,22 @@ function initFullGraph(domainList, synapsData = { nodes: [], edges: [] }) {
     .attr('filter', d=>d.status==='aktif'?'url(#gm-bloom)':null)
     .style('cursor', d=>(d.status==='aktif'&&d.accessible&&d.routePath)?'pointer':'default');
 
+  const isSmallNode = d => d.nodeType === 'literature' || d.nodeType === 'work';
+  // labelOp: modules fade in at low zoom, paper/work only when zoomed in close
+  const labelOp = (d, k) => {
+    if (!activeTopics.has(d.gk)) return 0;
+    if (isSmallNode(d)) return Math.max(0, Math.min(1, (k - 0.7) / 0.4));
+    return Math.max(0, Math.min(1, (k - 0.18) / 0.35));
+  };
+
   const labelSel = g.append('g').selectAll('text').data(nodes).join('text')
-    .text(d=>d.name.length>15?d.name.slice(0,14)+'…':d.name)
-    .attr('font-family','DM Sans,sans-serif').attr('font-size',11)
-    .attr('fill','rgba(230,237,243,.82)').attr('text-anchor','middle')
-    .attr('dy', d=>nr(d)+14).attr('pointer-events','none').attr('opacity',0);
+    .text(d => d.name.length > 16 ? d.name.slice(0,15)+'…' : d.name)
+    .attr('font-family','DM Sans,sans-serif')
+    .attr('font-size', d => isSmallNode(d) ? 9 : 11)
+    .attr('fill', d => isSmallNode(d) ? 'rgba(200,220,255,.75)' : 'rgba(230,237,243,.9)')
+    .attr('text-anchor','middle')
+    .attr('dy', d => nr(d) + (isSmallNode(d) ? 10 : 13))
+    .attr('pointer-events','none').attr('opacity',0);
 
   // Highlight helpers
   function resetVis() {
@@ -2065,7 +2076,7 @@ function initFullGraph(domainList, synapsData = { nodes: [], edges: [] }) {
     linkSel.attr('stroke',d=>d.researchEdge?'rgba(14,165,233,.55)':'rgba(180,190,210,.28)').attr('stroke-width',d=>d.researchEdge?1.5:1).attr('opacity',1);
     nodeSel.attr('opacity',d=>activeTopics.has(d.gk)?(d.status==='aktif'?(d.accessible?1:.45):.18):0);
     haloSel.attr('opacity',d=>activeTopics.has(d.gk)?.07:0);
-    labelSel.attr('opacity',d=>activeTopics.has(d.gk)?Math.max(0,Math.min(1,(k-.18)/.35)):0);
+    labelSel.attr('opacity', d => labelOp(d, k));
   }
   function highlightNode(d) {
     linkSel.attr('stroke',l=>(l.source.id===d.id||l.target.id===d.id)?'rgba(220,230,255,.85)':'rgba(180,190,210,.04)')
@@ -2212,7 +2223,7 @@ function initFullGraph(domainList, synapsData = { nodes: [], edges: [] }) {
         .style('pointer-events',d=>activeTopics.has(d.gk)?null:'none');
       haloSel.attr('opacity',d=>activeTopics.has(d.gk)?.07:0);
       const k=d3.zoomTransform(svgEl).k;
-      labelSel.attr('opacity',d=>activeTopics.has(d.gk)?Math.max(0,Math.min(1,(k-.18)/.35)):0);
+      labelSel.attr('opacity', d => labelOp(d, k));
       linkSel.attr('opacity',d=>(activeTopics.has(d.source.gk)&&activeTopics.has(d.target.gk))?1:0);
       if(selectedNode&&!activeTopics.has(selectedNode.gk)) hideInfo();
     });
