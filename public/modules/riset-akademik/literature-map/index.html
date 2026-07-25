@@ -176,11 +176,12 @@ textarea.expand-input{min-height:80px;resize:vertical}
     <input type="text" id="searchInput" placeholder="Cari judul / penulis…" oninput="renderTable()">
     <div class="filter-wrap" id="filterWrap">
       <button class="filter-btn active" data-f="semua" onclick="setFilter(this)">Semua</button>
-      <button class="filter-btn" data-f="dikutip" onclick="setFilter(this)">Dikutip</button>
-      <button class="filter-btn" data-f="selesai" onclick="setFilter(this)">Selesai</button>
-      <button class="filter-btn" data-f="sedang"  onclick="setFilter(this)">Sedang Baca</button>
-      <button class="filter-btn" data-f="antrian" onclick="setFilter(this)">Antrian</button>
-      <button class="filter-btn" data-f="belum"   onclick="setFilter(this)">Belum</button>
+      <button class="filter-btn" data-f="dikutip"       onclick="setFilter(this)">Dikutip</button>
+      <button class="filter-btn" data-f="belum-dikutip" onclick="setFilter(this)">Belum Dikutip</button>
+      <button class="filter-btn" data-f="selesai"       onclick="setFilter(this)">Selesai</button>
+      <button class="filter-btn" data-f="sedang"        onclick="setFilter(this)">Sedang Baca</button>
+      <button class="filter-btn" data-f="antrian"       onclick="setFilter(this)">Antrian</button>
+      <button class="filter-btn" data-f="belum"         onclick="setFilter(this)">Belum</button>
     </div>
     <button class="btn btn-green" id="syncBtn" onclick="syncOrConfig()"><i class="fa-solid fa-rotate"></i> Sync Zotero</button>
     <button class="btn btn-outline" title="Ubah konfigurasi Zotero" onclick="openZoteroModal()" style="padding:7px 10px"><i class="fa-solid fa-gear"></i></button>
@@ -335,8 +336,9 @@ function setFilter(btn) {
 function renderTable() {
   const q = document.getElementById('searchInput').value.toLowerCase();
   const filtered = papers.filter(p => {
-    if (activeFilter === 'dikutip' && !(p.citedIn && p.citedIn.length > 0)) return false;
-    if (activeFilter !== 'semua' && activeFilter !== 'dikutip' && p.status !== activeFilter) return false;
+    if (activeFilter === 'dikutip'       && !(p.citedIn && p.citedIn.length > 0)) return false;
+    if (activeFilter === 'belum-dikutip' &&  (p.citedIn && p.citedIn.length > 0)) return false;
+    if (activeFilter !== 'semua' && activeFilter !== 'dikutip' && activeFilter !== 'belum-dikutip' && p.status !== activeFilter) return false;
     if (q && !p.title.toLowerCase().includes(q) && !(p.authors||'').toLowerCase().includes(q)) return false;
     return true;
   });
