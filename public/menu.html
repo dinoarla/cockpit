@@ -499,10 +499,11 @@
   }
   .gm-title{
     font-family:'DM Mono',monospace;font-size:.55rem;font-weight:500;
-    color:rgba(230,237,243,.3);letter-spacing:.14em;text-transform:uppercase;
+    color:rgba(230,237,243,.78);letter-spacing:.14em;text-transform:uppercase;
     display:flex;align-items:center;gap:8px;white-space:nowrap;
   }
-  .gm-title i{color:rgba(168,139,250,.7);}
+  .gm-title i{color:rgba(196,180,154,.85);}
+  .gm-btn.active{background:rgba(196,180,154,.15);border-color:rgba(196,180,154,.4);color:rgba(196,180,154,.9);}
   .gm-srch-wrap{flex:1;max-width:340px;position:relative;}
   .gm-srch-wrap i{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:rgba(230,237,243,.2);font-size:.68rem;pointer-events:none;}
   #gm-search-inp{
@@ -929,6 +930,9 @@ const MODULE_ICONS = {
   'paper-pipeline':          '<i class="fa-solid fa-paper-plane"></i>',
   'my-works':                '<i class="fa-solid fa-book-bookmark"></i>',
 };
+// Modul yang tidak ditampilkan sebagai card (meskipun ada di DB)
+const HIDDEN_MODULE_SLUGS = new Set(['cockpit-synaps']);
+
 const MODULE_DESC = {
   // energi-jabar: PLN
   'company-presentation':    'Investor Presentation Meeting 31 Desember 2025 — arah strategis & kinerja korporat PLN',
@@ -1133,7 +1137,9 @@ async function init() {
   const domainList = await domRes.json();
   _graphDomainList = domainList;
   render(domainList, user.role);
-  initKnowledgeGraph(domainList);
+  // Fetch synaps data once — shared by sidebar and full graph modal
+  try { _synapsData = await fetch('/api/synaps/graph', { credentials: 'include' }).then(r => r.json()); } catch {}
+  initKnowledgeGraph(domainList, _synapsData);
 }
 
 function render(domainList, role) {
@@ -1190,7 +1196,7 @@ function render(domainList, role) {
 
     const sections = DOMAIN_SECTIONS[domain.slug] || DOMAIN_SECTIONS['energi-jabar'];
     for (const sec of sections) {
-      const mods = domain.modules.filter(m => (SECTION_MAP[m.slug] || 1) === sec.id);
+      const mods = domain.modules.filter(m => (SECTION_MAP[m.slug] || 1) === sec.id && !HIDDEN_MODULE_SLUGS.has(m.slug));
       const secEl = document.createElement('div');
       secEl.className = 'section-block';
       const modCount = mods.length;
@@ -1488,7 +1494,7 @@ loadFooterStats();
 })();
 
 // ── KNOWLEDGE GRAPH ──
-function initKnowledgeGraph(domainList) {
+function initKnowledgeGraph(domainList, synapsData = { nodes: [], edges: [] }) {
   if (typeof d3 === 'undefined') return;
   if (!domainList || !domainList.length) return;
   const sidebar = document.getElementById('kgSidebar');
@@ -1655,9 +1661,11 @@ function initKnowledgeGraph(domainList) {
   const nodeMap = {}, nodes = [], links = [];
 
   for (const domain of domainList) {
+    if (domain.slug === 'riset-akademik') continue;
     const sg = {};
     for (const mod of domain.modules) {
       if (mod.status === 'draft') continue;
+      if (HIDDEN_MODULE_SLUGS.has(mod.slug)) continue;
       const sec = SECTION_MAP[mod.slug] || 1;
       const gk  = domain.slug + '-' + sec;
       const nd  = {
@@ -1682,23 +1690,43 @@ function initKnowledgeGraph(domainList) {
     if (nodeMap[a] && nodeMap[b]) links.push({ source: a, target: b, cross: true });
   }
 
+  // Add literature + work nodes from synaps data as tiny background dots
+  const SB_LIT_COLOR  = '#8BABB8';
+  const SB_WORK_COLOR = '#B09EB8';
+  const researchNodes = (synapsData.nodes || []).filter(n => n.type === 'literature' || n.type === 'work');
+  for (const n of researchNodes) {
+    const nd = { id: n.id, name: n.name, gk: n.type === 'literature' ? 'sb-lit' : 'sb-work',
+      color: n.type === 'literature' ? SB_LIT_COLOR : SB_WORK_COLOR,
+      status: 'aktif', accessible: true, routePath: null, nodeType: n.type };
+    nodeMap[n.id] = nd; nodes.push(nd);
+  }
+  for (const e of (synapsData.edges || [])) {
+    if (nodeMap[e.source] && nodeMap[e.target])
+      links.push({ source: e.source, target: e.target, researchEdge: true });
+  }
+
   // Degree-based node radius for sidebar
   const deg = {};
   for (const l of links) {
     deg[l.source] = (deg[l.source] || 0) + 1;
     deg[l.target] = (deg[l.target] || 0) + 1;
   }
-  const nr = d => d.status === 'aktif'
-    ? Math.max(3, Math.min(7, 2.5 + (deg[d.id] || 0) * 0.22))
-    : 1.8;
+  const isSmallSb = d => d.nodeType === 'literature' || d.nodeType === 'work';
+  const nr = d => {
+    if (isSmallSb(d)) return 1.5;
+    return d.status === 'aktif' ? Math.max(3, Math.min(7, 2.5 + (deg[d.id] || 0) * 0.22)) : 1.8;
+  };
 
+  const litCount  = researchNodes.filter(n => n.type === 'literature').length;
+  const workCount = researchNodes.filter(n => n.type === 'work').length;
+  const modCount  = nodes.length - litCount - workCount;
   const cntEl = document.getElementById('kg-node-count');
-  if (cntEl) cntEl.textContent = nodes.length + ' modul';
+  if (cntEl) cntEl.textContent = modCount + ' modul · ' + litCount + ' paper · ' + workCount + ' karya';
 
   const legEl = document.getElementById('kg-legend');
   if (legEl) {
-    const seen = [...new Set(nodes.map(n => n.gk))];
-    legEl.innerHTML = seen.map(gk =>
+    const seenGks = [...new Set(nodes.filter(n=>!isSmallSb(n)).map(n => n.gk))];
+    legEl.innerHTML = seenGks.map(gk =>
       `<div class="kg-leg-item"><span style="background:${GC[gk]||'#666'}"></span>${LL[gk]||gk}</div>`
     ).join('');
   }
@@ -1720,30 +1748,34 @@ function initKnowledgeGraph(domainList) {
   const g = svg.append('g');
   svg.call(d3.zoom().scaleExtent([.3, 4]).on('zoom', e => g.attr('transform', e.transform)));
 
-  // Links — gray transparent
+  // Links
   const link = g.append('g').selectAll('line').data(links).join('line')
-    .attr('stroke', 'rgba(180,190,210,.22)')
-    .attr('stroke-width', .9);
+    .attr('stroke', d => d.researchEdge ? 'rgba(139,171,184,.18)' : 'rgba(180,190,210,.18)')
+    .attr('stroke-width', .7);
 
-  // Glow halos — size by degree
-  const halo = g.append('g').selectAll('circle').data(nodes.filter(n=>n.status==='aktif')).join('circle')
+  // Glow halos — only module nodes
+  const halo = g.append('g').selectAll('circle').data(nodes.filter(n=>n.status==='aktif'&&!isSmallSb(n))).join('circle')
     .attr('r', d => nr(d) * 2.4)
     .attr('fill', d => d.color)
     .attr('opacity', .08)
     .attr('pointer-events','none');
 
-  // Node cores — size by degree
+  // Node cores
   const node = g.append('g').selectAll('circle').data(nodes).join('circle')
     .attr('r', nr)
-    .attr('fill', d => d.status === 'aktif' ? d.color : '#1e2330')
-    .attr('opacity', d => d.status === 'aktif' ? (d.accessible ? 1 : .5) : .2)
-    .attr('filter', d => d.status === 'aktif' ? 'url(#kg-bloom)' : null)
+    .attr('fill', d => {
+      if (isSmallSb(d)) return d.nodeType === 'work' ? SB_WORK_COLOR : SB_LIT_COLOR;
+      return d.status === 'aktif' ? d.color : '#1e2330';
+    })
+    .attr('opacity', d => isSmallSb(d) ? .55 : (d.status === 'aktif' ? (d.accessible ? 1 : .5) : .2))
+    .attr('filter', d => (d.status === 'aktif' && !isSmallSb(d)) ? 'url(#kg-bloom)' : null)
     .style('cursor', d => (d.status === 'aktif' && d.accessible && d.routePath) ? 'pointer' : 'default');
 
   const tt = d3.select('#kg-tooltip');
 
   node
     .on('mouseover', function(e, d) {
+      if (isSmallSb(d)) return;
       const raw  = MODULE_DESC[d.id] || '';
       const desc = raw.length > 85 ? raw.slice(0, 85) + '…' : raw;
       tt.style('display', 'block').html(
@@ -1758,6 +1790,7 @@ function initKnowledgeGraph(domainList) {
           (l.source.id === d.id || l.target.id === d.id) ? 1.5 : .4);
       node.attr('opacity', n => {
         if (n.id === d.id) return 1;
+        if (isSmallSb(n)) return .2;
         const conn = links.some(l =>
           (l.source.id === n.id && l.target.id === d.id) ||
           (l.source.id === d.id && l.target.id === n.id));
@@ -1781,8 +1814,8 @@ function initKnowledgeGraph(domainList) {
     })
     .on('mouseout', function() {
       tt.style('display', 'none');
-      link.attr('stroke', 'rgba(180,190,210,.22)').attr('stroke-width', .9);
-      node.attr('opacity', n => n.status === 'aktif' ? (n.accessible ? 1 : .5) : .2);
+      link.attr('stroke', d => d.researchEdge ? 'rgba(139,171,184,.18)' : 'rgba(180,190,210,.18)').attr('stroke-width', .7);
+      node.attr('opacity', n => isSmallSb(n) ? .55 : (n.status === 'aktif' ? (n.accessible ? 1 : .5) : .2));
       halo.attr('opacity', .08);
     })
     .on('click', function(e, d) {
@@ -1792,11 +1825,11 @@ function initKnowledgeGraph(domainList) {
 
   const sim = d3.forceSimulation(nodes)
     .stop()
-    .force('link',      d3.forceLink(links).id(d => d.id).distance(24).strength(.12))
-    .force('charge',    d3.forceManyBody().strength(-90))
-    .force('x',         d3.forceX(d => (CP[d.gk]?.x || .5) * W).strength(.22))
-    .force('y',         d3.forceY(d => (CP[d.gk]?.y || .5) * H).strength(.22))
-    .force('collision', d3.forceCollide(6));
+    .force('link',      d3.forceLink(links).id(d => d.id).distance(d => d.researchEdge ? 18 : 24).strength(d => d.researchEdge ? .08 : .12))
+    .force('charge',    d3.forceManyBody().strength(d => isSmallSb(d) ? -8 : -90))
+    .force('x',         d3.forceX(d => (CP[d.gk]?.x || .5) * W).strength(d => isSmallSb(d) ? 0 : .22))
+    .force('y',         d3.forceY(d => (CP[d.gk]?.y || .5) * H).strength(d => isSmallSb(d) ? 0 : .22))
+    .force('collision', d3.forceCollide(d => isSmallSb(d) ? 2.5 : 6));
 
   const drag = d3.drag()
     .on('start', (e, d) => { if (!e.active) sim.alphaTarget(.3).restart(); d.fx = d.x; d.fy = d.y; })
@@ -1819,6 +1852,7 @@ function initKnowledgeGraph(domainList) {
 
 // ── FULL-SCREEN GRAPH MODAL ──
 let _graphDomainList = null;
+let _synapsData = { nodes: [], edges: [] };
 let _gmInited = false;
 
 async function openGraphModal() {
@@ -1826,9 +1860,7 @@ async function openGraphModal() {
   document.body.style.overflow = 'hidden';
   if (!_gmInited && _graphDomainList) {
     _gmInited = true;
-    let synapsData = { nodes: [], edges: [] };
-    try { synapsData = await fetch('/api/synaps/graph').then(r => r.json()); } catch {}
-    requestAnimationFrame(() => initFullGraph(_graphDomainList, synapsData));
+    requestAnimationFrame(() => initFullGraph(_graphDomainList, _synapsData));
   }
 }
 function closeGraphModal() {
@@ -1934,12 +1966,14 @@ function initFullGraph(domainList, synapsData = { nodes: [], edges: [] }) {
     ['paper-pipeline','ekonomi-transisi'],['paper-pipeline','ekuitas-akses'],
   ];
 
-  // Build graph data
+  // Build graph data — riset-akademik domain modules excluded (individual papers/works come from synaps API)
   const nodeMap = {}, nodes = [], links = [];
   for (const domain of domainList) {
+    if (domain.slug === 'riset-akademik') continue;
     const sg = {};
     for (const mod of domain.modules) {
       if (mod.status === 'draft') continue;
+      if (HIDDEN_MODULE_SLUGS.has(mod.slug)) continue;
       const sec = SECTION_MAP[mod.slug] || 1;
       const gk  = domain.slug + '-' + sec;
       const nd  = { id:mod.slug, name:mod.nama, gk, color:GC[gk]||'#666',
@@ -2019,11 +2053,12 @@ function initFullGraph(domainList, synapsData = { nodes: [], edges: [] }) {
   const g = svg.append('g');
 
   // Zoom
+  let labelsHidden = false;
   const zoom = d3.zoom().scaleExtent([.08,8]).on('zoom', e => {
     g.attr('transform', e.transform);
     const k = e.transform.k;
     document.getElementById('gm-zoom-val').textContent = Math.round(k*100)+'%';
-    labelSel.attr('opacity', d => labelOp(d, k));
+    if (!labelsHidden) labelSel.attr('opacity', d => labelOp(d, k));
   });
   svg.call(zoom);
 
@@ -2169,25 +2204,36 @@ function initFullGraph(domainList, synapsData = { nodes: [], edges: [] }) {
   svg.on('click',()=>hideInfo());
   document.getElementById('gm-info-close').addEventListener('click', e=>{ e.stopPropagation(); hideInfo(); });
 
+  // Per-node degree for radial containment (isolated nodes pulled to ring)
+  const degPost = {};
+  for (const l of links) { degPost[l.source]=(degPost[l.source]||0)+1; degPost[l.target]=(degPost[l.target]||0)+1; }
+
   // Simulation — slow cooling for better organic layout
   const sim = d3.forceSimulation(nodes).stop()
-    .alphaDecay(0.015)      // cool slowly → more iterations for good spread
-    .velocityDecay(0.35)    // less momentum → tighter final positions
+    .alphaDecay(0.015)
+    .velocityDecay(0.38)
     .force('link', d3.forceLink(links).id(d=>d.id)
       .distance(d => {
         const sIsSmall = d.source?.nodeType==='literature'||d.source?.nodeType==='work';
         const tIsSmall = d.target?.nodeType==='literature'||d.target?.nodeType==='work';
-        if (sIsSmall && tIsSmall) return 50;
-        if (sIsSmall || tIsSmall) return 80;
-        return 160;         // module↔module further apart
+        if (sIsSmall && tIsSmall) return 40;
+        if (sIsSmall || tIsSmall) return 70;
+        return 140;
       })
       .strength(d => d.researchEdge ? 0.9 : 0.4)
     )
     .force('charge', d3.forceManyBody()
-      .strength(d => isSmallNode(d) ? -20 : -180)
-      .distanceMax(400)
+      .strength(d => isSmallNode(d) ? -20 : -160)
+      .distanceMax(380)
     )
-    .force('center', d3.forceCenter(W/2, H/2).strength(0.02))  // gentler gravity
+    .force('cx', d3.forceX(W/2).strength(d => {
+      const dv = degPost[d.id]||0;
+      return dv <= 1 ? 0.18 : 0.02;
+    }))
+    .force('cy', d3.forceY(H/2).strength(d => {
+      const dv = degPost[d.id]||0;
+      return dv <= 1 ? 0.18 : 0.02;
+    }))
     .force('collision', d3.forceCollide(d => nr(d) + (isSmallNode(d) ? 2 : 5)));
 
   // Pre-run 120 ticks for initial spread before animation starts
@@ -2229,6 +2275,18 @@ function initFullGraph(domainList, synapsData = { nodes: [], edges: [] }) {
   document.getElementById('gm-fit').addEventListener('click', fitView);
   document.getElementById('gm-zin').addEventListener('click', ()=>svg.transition().call(zoom.scaleBy,1.5));
   document.getElementById('gm-zout').addEventListener('click', ()=>svg.transition().call(zoom.scaleBy,1/1.5));
+
+  // Labels toggle
+  document.getElementById('gm-labels').addEventListener('click', function() {
+    labelsHidden = !labelsHidden;
+    this.classList.toggle('active', labelsHidden);
+    if (labelsHidden) {
+      labelSel.attr('opacity', 0);
+    } else {
+      const k = d3.zoomTransform(svgEl).k;
+      labelSel.attr('opacity', d => labelOp(d, k));
+    }
+  });
 
   // Topic filter chips
   const seenGK = [...new Set(nodes.map(n=>n.gk))];
@@ -2315,6 +2373,7 @@ adminHeader.addEventListener('click', () => {
     </div>
     <div class="gm-ctrls">
       <button class="gm-btn" id="gm-fit" title="Fit to screen"><i class="fa-solid fa-expand"></i> Fit</button>
+      <button class="gm-btn" id="gm-labels" title="Toggle labels"><i class="fa-solid fa-tag"></i> Labels</button>
       <button class="gm-btn" id="gm-zin">+</button>
       <button class="gm-btn" id="gm-zout">−</button>
       <button class="gm-btn gm-close-btn" id="gm-close">✕</button>
