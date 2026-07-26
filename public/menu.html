@@ -2025,11 +2025,22 @@ function initFullGraph(domainList, synapsData = { nodes: [], edges: [] }) {
   });
   svg.call(zoom);
 
-  // Seed positions randomly — let links determine final layout organically
-  for (const n of nodes) {
-    n.x = W/2 + (Math.random()-.5)*W*.7;
-    n.y = H/2 + (Math.random()-.5)*H*.7;
-  }
+  // Helper — defined early so seed & sim can use it
+  const isSmallNode = d => d.nodeType === 'literature' || d.nodeType === 'work';
+
+  // Seed: hub nodes (modules) spread radially, small nodes near center
+  const hubNodes = nodes.filter(n => !isSmallNode(n));
+  const leafNodes = nodes.filter(n => isSmallNode(n));
+  hubNodes.forEach((n, i) => {
+    const angle = (i / hubNodes.length) * 2 * Math.PI;
+    const r = Math.min(W, H) * 0.28;
+    n.x = W/2 + r * Math.cos(angle);
+    n.y = H/2 + r * Math.sin(angle);
+  });
+  leafNodes.forEach(n => {
+    n.x = W/2 + (Math.random()-.5)*W*.5;
+    n.y = H/2 + (Math.random()-.5)*H*.5;
+  });
 
   // Links — curved paths for organic neural feel
   const linkSel = g.append('g').selectAll('path').data(links).join('path')
@@ -2053,7 +2064,6 @@ function initFullGraph(domainList, synapsData = { nodes: [], edges: [] }) {
     .attr('filter', d=>d.status==='aktif'?'url(#gm-bloom)':null)
     .style('cursor', d=>(d.status==='aktif'&&d.accessible&&d.routePath)?'pointer':'default');
 
-  const isSmallNode = d => d.nodeType === 'literature' || d.nodeType === 'work';
   // labelOp: modules fade in at low zoom, paper/work only when zoomed in close
   const labelOp = (d, k) => {
     if (!activeTopics.has(d.gk)) return 0;
@@ -2153,24 +2163,29 @@ function initFullGraph(domainList, synapsData = { nodes: [], edges: [] }) {
   svg.on('click',()=>hideInfo());
   document.getElementById('gm-info-close').addEventListener('click', e=>{ e.stopPropagation(); hideInfo(); });
 
-  // Simulation — link-driven layout, no cluster forces
+  // Simulation — slow cooling for better organic layout
   const sim = d3.forceSimulation(nodes).stop()
+    .alphaDecay(0.015)      // cool slowly → more iterations for good spread
+    .velocityDecay(0.35)    // less momentum → tighter final positions
     .force('link', d3.forceLink(links).id(d=>d.id)
       .distance(d => {
         const sIsSmall = d.source?.nodeType==='literature'||d.source?.nodeType==='work';
         const tIsSmall = d.target?.nodeType==='literature'||d.target?.nodeType==='work';
-        if (sIsSmall && tIsSmall) return 55;   // paper↔work: tight cluster
-        if (sIsSmall || tIsSmall) return 90;   // module↔paper: medium
-        return 140;                             // module↔module: spread out
+        if (sIsSmall && tIsSmall) return 50;
+        if (sIsSmall || tIsSmall) return 80;
+        return 160;         // module↔module further apart
       })
-      .strength(d => d.researchEdge ? 0.85 : 0.55)
+      .strength(d => d.researchEdge ? 0.9 : 0.4)
     )
     .force('charge', d3.forceManyBody()
-      .strength(d => nr(d) > 7 ? -320 : -45)  // hub nodes repel strongly, dots gently
-      .distanceMax(350)
+      .strength(d => isSmallNode(d) ? -30 : -280)
+      .distanceMax(500)
     )
-    .force('center', d3.forceCenter(W/2, H/2).strength(0.04))
-    .force('collision', d3.forceCollide(d=>nr(d)+5));
+    .force('center', d3.forceCenter(W/2, H/2).strength(0.02))  // gentler gravity
+    .force('collision', d3.forceCollide(d => nr(d) + (isSmallNode(d) ? 3 : 8)));
+
+  // Pre-run 120 ticks for initial spread before animation starts
+  for (let i = 0; i < 120; i++) sim.tick();
 
   const drag = d3.drag()
     .on('start',(e,d)=>{ if(!e.active) sim.alphaTarget(.3).restart(); d.fx=d.x;d.fy=d.y; })

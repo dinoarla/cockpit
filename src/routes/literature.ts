@@ -30,6 +30,12 @@ async function ensureTables() {
       KEY \`work_slug_idx\` (\`work_slug\`)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS \`literature_exclusions\` (
+      \`zotero_key\`  VARCHAR(32) PRIMARY KEY,
+      \`excluded_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
   // Add new columns to my_works if not exist (MySQL has no ADD COLUMN IF NOT EXISTS)
   for (const colDef of [
     "ADD COLUMN `venue`   VARCHAR(300) DEFAULT NULL",
@@ -294,11 +300,23 @@ literatureRoutes.patch("/:id", async (c) => {
 
 /* ── DELETE ── */
 literatureRoutes.delete("/:id", async (c) => {
-  await db.delete(literatureItems).where(eq(literatureItems.id, Number(c.req.param("id"))));
+  const id = Number(c.req.param("id"));
+  const [item] = await db.select({ zoteroKey: literatureItems.zoteroKey })
+    .from(literatureItems).where(eq(literatureItems.id, id)).limit(1);
+  await db.delete(literatureItems).where(eq(literatureItems.id, id));
+  await db.delete(literatureCitations).where(eq(literatureCitations.litId, id));
+  if (item?.zoteroKey)
+    await db.execute(sql`INSERT IGNORE INTO \`literature_exclusions\` (\`zotero_key\`) VALUES (${item.zoteroKey})`);
   return c.json({ ok: true });
 });
 literatureRoutes.post("/:id/delete", async (c) => {
-  await db.delete(literatureItems).where(eq(literatureItems.id, Number(c.req.param("id"))));
+  const id = Number(c.req.param("id"));
+  const [item] = await db.select({ zoteroKey: literatureItems.zoteroKey })
+    .from(literatureItems).where(eq(literatureItems.id, id)).limit(1);
+  await db.delete(literatureItems).where(eq(literatureItems.id, id));
+  await db.delete(literatureCitations).where(eq(literatureCitations.litId, id));
+  if (item?.zoteroKey)
+    await db.execute(sql`INSERT IGNORE INTO \`literature_exclusions\` (\`zotero_key\`) VALUES (${item.zoteroKey})`);
   return c.json({ ok: true });
 });
 
@@ -335,6 +353,10 @@ literatureRoutes.post("/sync-zotero", async (c) => {
     "thesis","report","preprint","manuscript","encyclopediaArticle","dictionaryEntry",
   ]);
 
+  // Load exclusion list once before looping
+  const exclRows = await db.execute(sql`SELECT zotero_key FROM \`literature_exclusions\``) as any[];
+  const excluded = new Set((Array.isArray(exclRows) ? exclRows : (exclRows as any).rows ?? []).map((r: any) => r.zotero_key));
+
   let synced = 0;
   let start = 0;
   const limit = 100;
@@ -351,6 +373,7 @@ literatureRoutes.post("/sync-zotero", async (c) => {
       const d = item.data;
       if (!d?.title || d.title.length < 5) continue;
       if (!ACADEMIC_TYPES.has(d.itemType)) continue;
+      if (d.key && excluded.has(d.key)) continue;  // skip blacklisted
       const authors = (d.creators || [])
         .map((cr: any) => cr.lastName || cr.name || "").filter(Boolean).join(", ");
       const year = d.date ? parseInt(d.date) : null;
