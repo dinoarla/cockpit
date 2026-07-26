@@ -1657,6 +1657,7 @@ function initKnowledgeGraph(domainList) {
   for (const domain of domainList) {
     const sg = {};
     for (const mod of domain.modules) {
+      if (mod.status === 'draft') continue;
       const sec = SECTION_MAP[mod.slug] || 1;
       const gk  = domain.slug + '-' + sec;
       const nd  = {
@@ -1938,6 +1939,7 @@ function initFullGraph(domainList, synapsData = { nodes: [], edges: [] }) {
   for (const domain of domainList) {
     const sg = {};
     for (const mod of domain.modules) {
+      if (mod.status === 'draft') continue;
       const sec = SECTION_MAP[mod.slug] || 1;
       const gk  = domain.slug + '-' + sec;
       const nd  = { id:mod.slug, name:mod.nama, gk, color:GC[gk]||'#666',
@@ -1955,8 +1957,8 @@ function initFullGraph(domainList, synapsData = { nodes: [], edges: [] }) {
   }
 
   // ── Inject Synaps research nodes (literature + works) ──
-  const LIT_COLOR  = '#0EA5E9';
-  const WORK_COLOR = '#EC4899';
+  const LIT_COLOR  = '#8BABB8';
+  const WORK_COLOR = '#B09EB8';
   const researchNodes = (synapsData.nodes || []).filter(n => n.type === 'literature' || n.type === 'work');
   for (const n of researchNodes) {
     const isLit = n.type === 'literature';
@@ -1983,9 +1985,9 @@ function initFullGraph(domainList, synapsData = { nodes: [], edges: [] }) {
   const deg = {};
   for (const l of links) { deg[l.source]=(deg[l.source]||0)+1; deg[l.target]=(deg[l.target]||0)+1; }
   const nr = d => {
-    if (d.nodeType === 'literature') return Math.max(3, Math.min(7, 2.5 + (d.meta?.relevance||3)*.4));
-    if (d.nodeType === 'work')       return 6;
-    return d.status==='aktif' ? Math.max(5, Math.min(16, 4 + Math.sqrt(deg[d.id]||0) * 2.2)) : 4;
+    if (d.nodeType === 'literature') return Math.max(2, Math.min(5, 1.5 + (d.meta?.relevance||3)*.25));
+    if (d.nodeType === 'work')       return 3.5;
+    return d.status==='aktif' ? Math.max(3, Math.min(8, 2 + Math.sqrt(deg[d.id]||0) * 1.1)) : 3;
   };
 
   const activeTopics = new Set(nodes.map(n=>n.gk));
@@ -1998,7 +2000,7 @@ function initFullGraph(domainList, synapsData = { nodes: [], edges: [] }) {
 
   // Bloom filter for node glow
   const bloom = defs.append('filter').attr('id','gm-bloom').attr('x','-100%').attr('y','-100%').attr('width','300%').attr('height','300%');
-  bloom.append('feGaussianBlur').attr('in','SourceGraphic').attr('stdDeviation','5').attr('result','blur');
+  bloom.append('feGaussianBlur').attr('in','SourceGraphic').attr('stdDeviation','2.5').attr('result','blur');
   const bMerge = bloom.append('feMerge');
   bMerge.append('feMergeNode').attr('in','blur');
   bMerge.append('feMergeNode').attr('in','SourceGraphic');
@@ -2045,22 +2047,26 @@ function initFullGraph(domainList, synapsData = { nodes: [], edges: [] }) {
   // Links — curved paths for organic neural feel
   const linkSel = g.append('g').selectAll('path').data(links).join('path')
     .attr('fill', 'none')
-    .attr('stroke', d => d.researchEdge ? 'rgba(14,165,233,.55)' : 'rgba(180,190,210,.28)')
-    .attr('stroke-width', d => d.researchEdge ? 1.5 : 1)
-    .attr('stroke-dasharray', d => d.researchEdge ? '5,3' : null);
+    .attr('stroke', 'rgba(155,175,170,.14)')
+    .attr('stroke-width', 0.6);
 
   // Glow halos — outer blurred rings behind nodes
+  const nodeFill = d => {
+    if (d.nodeType === 'literature') return LIT_COLOR;
+    if (d.nodeType === 'work')       return WORK_COLOR;
+    return '#C4B49A';
+  };
   const haloSel = g.append('g').selectAll('circle').data(nodes.filter(n=>n.status==='aktif')).join('circle')
-    .attr('r', d => nr(d) * 2.2)
-    .attr('fill', d => d.color)
-    .attr('opacity', .07)
+    .attr('r', d => nr(d) * 1.8)
+    .attr('fill', nodeFill)
+    .attr('opacity', .05)
     .attr('pointer-events','none');
 
   // Node cores with bloom glow
   const nodeSel = g.append('g').selectAll('circle').data(nodes).join('circle')
     .attr('r', nr)
-    .attr('fill', d=>d.status==='aktif'?d.color:'#1e2330')
-    .attr('opacity', d=>d.status==='aktif'?(d.accessible?1:.45):.18)
+    .attr('fill', d => d.status==='aktif' ? nodeFill(d) : '#1e2330')
+    .attr('opacity', d=>d.status==='aktif'?(d.accessible?.88:.4):.15)
     .attr('filter', d=>d.status==='aktif'?'url(#gm-bloom)':null)
     .style('cursor', d=>(d.status==='aktif'&&d.accessible&&d.routePath)?'pointer':'default');
 
@@ -2074,34 +2080,34 @@ function initFullGraph(domainList, synapsData = { nodes: [], edges: [] }) {
   const labelSel = g.append('g').selectAll('text').data(nodes).join('text')
     .text(d => d.name.length > 16 ? d.name.slice(0,15)+'…' : d.name)
     .attr('font-family','DM Sans,sans-serif')
-    .attr('font-size', d => isSmallNode(d) ? 9 : 11)
-    .attr('fill', d => isSmallNode(d) ? 'rgba(200,220,255,.75)' : 'rgba(230,237,243,.9)')
+    .attr('font-size', d => isSmallNode(d) ? 8 : 10)
+    .attr('fill', d => isSmallNode(d) ? 'rgba(139,171,184,.8)' : 'rgba(196,180,154,.88)')
     .attr('text-anchor','middle')
-    .attr('dy', d => nr(d) + (isSmallNode(d) ? 10 : 13))
+    .attr('dy', d => nr(d) + (isSmallNode(d) ? 9 : 12))
     .attr('pointer-events','none').attr('opacity',0);
 
   // Highlight helpers
   function resetVis() {
     const k=d3.zoomTransform(svgEl).k;
-    linkSel.attr('stroke',d=>d.researchEdge?'rgba(14,165,233,.55)':'rgba(180,190,210,.28)').attr('stroke-width',d=>d.researchEdge?1.5:1).attr('opacity',1);
-    nodeSel.attr('opacity',d=>activeTopics.has(d.gk)?(d.status==='aktif'?(d.accessible?1:.45):.18):0);
-    haloSel.attr('opacity',d=>activeTopics.has(d.gk)?.07:0);
+    linkSel.attr('stroke','rgba(155,175,170,.14)').attr('stroke-width',0.6).attr('opacity',1);
+    nodeSel.attr('opacity',d=>activeTopics.has(d.gk)?(d.status==='aktif'?(d.accessible?.88:.4):.15):0);
+    haloSel.attr('opacity',d=>activeTopics.has(d.gk)?.05:0);
     labelSel.attr('opacity', d => labelOp(d, k));
   }
   function highlightNode(d) {
-    linkSel.attr('stroke',l=>(l.source.id===d.id||l.target.id===d.id)?'rgba(220,230,255,.85)':'rgba(180,190,210,.04)')
-      .attr('stroke-width',l=>(l.source.id===d.id||l.target.id===d.id)?2:.5);
+    linkSel.attr('stroke',l=>(l.source.id===d.id||l.target.id===d.id)?'rgba(210,200,175,.75)':'rgba(155,175,170,.04)')
+      .attr('stroke-width',l=>(l.source.id===d.id||l.target.id===d.id)?1.4:.4);
     nodeSel.attr('opacity',n=>{
       if(n.id===d.id) return 1;
-      return links.some(l=>(l.source.id===n.id&&l.target.id===d.id)||(l.source.id===d.id&&l.target.id===n.id))?1:.06;
+      return links.some(l=>(l.source.id===n.id&&l.target.id===d.id)||(l.source.id===d.id&&l.target.id===n.id))?.88:.05;
     });
     haloSel.attr('opacity',n=>{
-      if(n.id===d.id) return .28;
-      return links.some(l=>(l.source.id===n.id&&l.target.id===d.id)||(l.source.id===d.id&&l.target.id===n.id))?.16:.01;
+      if(n.id===d.id) return .22;
+      return links.some(l=>(l.source.id===n.id&&l.target.id===d.id)||(l.source.id===d.id&&l.target.id===n.id))?.12:.01;
     });
     labelSel.attr('opacity',n=>{
       if(n.id===d.id) return 1;
-      return links.some(l=>(l.source.id===n.id&&l.target.id===d.id)||(l.source.id===d.id&&l.target.id===n.id))?.9:0;
+      return links.some(l=>(l.source.id===n.id&&l.target.id===d.id)||(l.source.id===d.id&&l.target.id===n.id))?.85:0;
     });
   }
 
@@ -2178,11 +2184,11 @@ function initFullGraph(domainList, synapsData = { nodes: [], edges: [] }) {
       .strength(d => d.researchEdge ? 0.9 : 0.4)
     )
     .force('charge', d3.forceManyBody()
-      .strength(d => isSmallNode(d) ? -30 : -280)
-      .distanceMax(500)
+      .strength(d => isSmallNode(d) ? -20 : -180)
+      .distanceMax(400)
     )
     .force('center', d3.forceCenter(W/2, H/2).strength(0.02))  // gentler gravity
-    .force('collision', d3.forceCollide(d => nr(d) + (isSmallNode(d) ? 3 : 8)));
+    .force('collision', d3.forceCollide(d => nr(d) + (isSmallNode(d) ? 2 : 5)));
 
   // Pre-run 120 ticks for initial spread before animation starts
   for (let i = 0; i < 120; i++) sim.tick();
