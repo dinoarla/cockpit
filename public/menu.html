@@ -1690,42 +1690,28 @@ function initKnowledgeGraph(domainList, synapsData = { nodes: [], edges: [] }) {
     if (nodeMap[a] && nodeMap[b]) links.push({ source: a, target: b, cross: true });
   }
 
-  // Add literature + work nodes from synaps data as tiny background dots
-  const SB_LIT_COLOR  = '#8BABB8';
-  const SB_WORK_COLOR = '#B09EB8';
-  const researchNodes = (synapsData.nodes || []).filter(n => n.type === 'literature' || n.type === 'work');
-  for (const n of researchNodes) {
-    const nd = { id: n.id, name: n.name, gk: n.type === 'literature' ? 'sb-lit' : 'sb-work',
-      color: n.type === 'literature' ? SB_LIT_COLOR : SB_WORK_COLOR,
-      status: 'aktif', accessible: true, routePath: null, nodeType: n.type };
-    nodeMap[n.id] = nd; nodes.push(nd);
-  }
-  for (const e of (synapsData.edges || [])) {
-    if (nodeMap[e.source] && nodeMap[e.target])
-      links.push({ source: e.source, target: e.target, researchEdge: true });
-  }
+  // Count research nodes for badge — don't add to graph simulation
+  const litCount  = (synapsData.nodes || []).filter(n => n.type === 'literature').length;
+  const workCount = (synapsData.nodes || []).filter(n => n.type === 'work').length;
+  const modCount  = nodes.length;
 
-  // Degree-based node radius for sidebar
+  const cntEl = document.getElementById('kg-node-count');
+  if (cntEl) cntEl.textContent = modCount + ' modul · ' + litCount + ' paper · ' + workCount + ' karya';
+
+  // Degree for node sizing
   const deg = {};
   for (const l of links) {
     deg[l.source] = (deg[l.source] || 0) + 1;
     deg[l.target] = (deg[l.target] || 0) + 1;
   }
-  const isSmallSb = d => d.nodeType === 'literature' || d.nodeType === 'work';
-  const nr = d => {
-    if (isSmallSb(d)) return 1.5;
-    return d.status === 'aktif' ? Math.max(3, Math.min(7, 2.5 + (deg[d.id] || 0) * 0.22)) : 1.8;
-  };
+  const nr = d => d.status === 'aktif'
+    ? Math.max(3, Math.min(7, 2.5 + (deg[d.id] || 0) * 0.2))
+    : 2;
 
-  const litCount  = researchNodes.filter(n => n.type === 'literature').length;
-  const workCount = researchNodes.filter(n => n.type === 'work').length;
-  const modCount  = nodes.length - litCount - workCount;
-  const cntEl = document.getElementById('kg-node-count');
-  if (cntEl) cntEl.textContent = modCount + ' modul · ' + litCount + ' paper · ' + workCount + ' karya';
-
+  // Legend — minimal, only domain groups
   const legEl = document.getElementById('kg-legend');
   if (legEl) {
-    const seenGks = [...new Set(nodes.filter(n=>!isSmallSb(n)).map(n => n.gk))];
+    const seenGks = [...new Set(nodes.map(n => n.gk))];
     legEl.innerHTML = seenGks.map(gk =>
       `<div class="kg-leg-item"><span style="background:${GC[gk]||'#666'}"></span>${LL[gk]||gk}</div>`
     ).join('');
@@ -1737,45 +1723,40 @@ function initKnowledgeGraph(domainList, synapsData = { nodes: [], edges: [] }) {
   const svg = d3.select(svgEl);
   svg.selectAll('*').remove();
 
-  // ── Bloom filter ──
-  const defs = svg.append('defs');
-  const bloom = defs.append('filter').attr('id','kg-bloom').attr('x','-80%').attr('y','-80%').attr('width','260%').attr('height','260%');
-  bloom.append('feGaussianBlur').attr('in','SourceGraphic').attr('stdDeviation','3.5').attr('result','blur');
-  const merge = bloom.append('feMerge');
-  merge.append('feMergeNode').attr('in','blur');
-  merge.append('feMergeNode').attr('in','SourceGraphic');
-
   const g = svg.append('g');
   svg.call(d3.zoom().scaleExtent([.3, 4]).on('zoom', e => g.attr('transform', e.transform)));
 
+  // ── Obsidian-style: uniform warm-sand nodes, thin gray edges, labels ──
+  const SB_NODE_COLOR = '#C4B49A';  // same warm sand as full graph
+  const SB_EDGE_COLOR = 'rgba(196,180,154,.22)';
+  const SB_EDGE_HL    = 'rgba(210,200,175,.8)';
+
   // Links
   const link = g.append('g').selectAll('line').data(links).join('line')
-    .attr('stroke', d => d.researchEdge ? 'rgba(139,171,184,.18)' : 'rgba(180,190,210,.18)')
-    .attr('stroke-width', .7);
+    .attr('stroke', SB_EDGE_COLOR)
+    .attr('stroke-width', .8);
 
-  // Glow halos — only module nodes
-  const halo = g.append('g').selectAll('circle').data(nodes.filter(n=>n.status==='aktif'&&!isSmallSb(n))).join('circle')
-    .attr('r', d => nr(d) * 2.4)
-    .attr('fill', d => d.color)
-    .attr('opacity', .08)
-    .attr('pointer-events','none');
-
-  // Node cores
+  // Node cores — uniform warm sand
   const node = g.append('g').selectAll('circle').data(nodes).join('circle')
     .attr('r', nr)
-    .attr('fill', d => {
-      if (isSmallSb(d)) return d.nodeType === 'work' ? SB_WORK_COLOR : SB_LIT_COLOR;
-      return d.status === 'aktif' ? d.color : '#1e2330';
-    })
-    .attr('opacity', d => isSmallSb(d) ? .55 : (d.status === 'aktif' ? (d.accessible ? 1 : .5) : .2))
-    .attr('filter', d => (d.status === 'aktif' && !isSmallSb(d)) ? 'url(#kg-bloom)' : null)
+    .attr('fill', d => d.status === 'aktif' ? SB_NODE_COLOR : 'rgba(196,180,154,.2)')
+    .attr('opacity', d => d.status === 'aktif' ? (d.accessible ? .9 : .45) : .2)
     .style('cursor', d => (d.status === 'aktif' && d.accessible && d.routePath) ? 'pointer' : 'default');
+
+  // Labels — visible at default zoom (Obsidian style)
+  const label = g.append('g').selectAll('text').data(nodes).join('text')
+    .text(d => d.name.length > 13 ? d.name.slice(0,12)+'…' : d.name)
+    .attr('font-family', 'DM Sans,sans-serif')
+    .attr('font-size', 7.5)
+    .attr('fill', 'rgba(196,180,154,.65)')
+    .attr('text-anchor', 'middle')
+    .attr('dy', d => nr(d) + 9)
+    .attr('pointer-events', 'none');
 
   const tt = d3.select('#kg-tooltip');
 
   node
     .on('mouseover', function(e, d) {
-      if (isSmallSb(d)) return;
       const raw  = MODULE_DESC[d.id] || '';
       const desc = raw.length > 85 ? raw.slice(0, 85) + '…' : raw;
       tt.style('display', 'block').html(
@@ -1783,40 +1764,35 @@ function initKnowledgeGraph(domainList, synapsData = { nodes: [], edges: [] }) {
         (desc ? `<div class="kgt-desc">${desc}</div>` : '')
       );
       link
-        .attr('stroke', l =>
-          (l.source.id === d.id || l.target.id === d.id)
-            ? 'rgba(220,230,255,.85)' : 'rgba(180,190,210,.04)')
-        .attr('stroke-width', l =>
-          (l.source.id === d.id || l.target.id === d.id) ? 1.5 : .4);
+        .attr('stroke', l => (l.source.id === d.id || l.target.id === d.id) ? SB_EDGE_HL : 'rgba(196,180,154,.04)')
+        .attr('stroke-width', l => (l.source.id === d.id || l.target.id === d.id) ? 1.4 : .4);
       node.attr('opacity', n => {
         if (n.id === d.id) return 1;
-        if (isSmallSb(n)) return .2;
         const conn = links.some(l =>
           (l.source.id === n.id && l.target.id === d.id) ||
           (l.source.id === d.id && l.target.id === n.id));
-        return conn ? 1 : .08;
+        return conn ? .9 : .06;
       });
-      halo.attr('opacity', n => {
-        if (n.id === d.id) return .25;
-        const conn = links.some(l =>
+      label.attr('opacity', n => {
+        if (n.id === d.id) return 1;
+        return links.some(l =>
           (l.source.id === n.id && l.target.id === d.id) ||
-          (l.source.id === d.id && l.target.id === n.id));
-        return conn ? .15 : .02;
+          (l.source.id === d.id && l.target.id === n.id)) ? .8 : .06;
       });
     })
     .on('mousemove', function(e) {
-      const r  = container.getBoundingClientRect();
-      let lx   = e.clientX - r.left + 10;
-      let ty   = e.clientY - r.top  - 44;
+      const r = container.getBoundingClientRect();
+      let lx = e.clientX - r.left + 10;
+      let ty = e.clientY - r.top - 44;
       if (lx + 160 > W) lx = e.clientX - r.left - 170;
       if (ty < 4) ty = 4;
       tt.style('left', lx + 'px').style('top', ty + 'px');
     })
     .on('mouseout', function() {
       tt.style('display', 'none');
-      link.attr('stroke', d => d.researchEdge ? 'rgba(139,171,184,.18)' : 'rgba(180,190,210,.18)').attr('stroke-width', .7);
-      node.attr('opacity', n => isSmallSb(n) ? .55 : (n.status === 'aktif' ? (n.accessible ? 1 : .5) : .2));
-      halo.attr('opacity', .08);
+      link.attr('stroke', SB_EDGE_COLOR).attr('stroke-width', .8);
+      node.attr('opacity', n => n.status === 'aktif' ? (n.accessible ? .9 : .45) : .2);
+      label.attr('opacity', 1);
     })
     .on('click', function(e, d) {
       if (d.status === 'aktif' && d.accessible && d.routePath)
@@ -1825,11 +1801,11 @@ function initKnowledgeGraph(domainList, synapsData = { nodes: [], edges: [] }) {
 
   const sim = d3.forceSimulation(nodes)
     .stop()
-    .force('link',      d3.forceLink(links).id(d => d.id).distance(d => d.researchEdge ? 18 : 24).strength(d => d.researchEdge ? .08 : .12))
-    .force('charge',    d3.forceManyBody().strength(d => isSmallSb(d) ? -8 : -90))
-    .force('x',         d3.forceX(d => (CP[d.gk]?.x || .5) * W).strength(d => isSmallSb(d) ? 0 : .22))
-    .force('y',         d3.forceY(d => (CP[d.gk]?.y || .5) * H).strength(d => isSmallSb(d) ? 0 : .22))
-    .force('collision', d3.forceCollide(d => isSmallSb(d) ? 2.5 : 6));
+    .force('link',      d3.forceLink(links).id(d => d.id).distance(24).strength(.12))
+    .force('charge',    d3.forceManyBody().strength(-90))
+    .force('x',         d3.forceX(d => (CP[d.gk]?.x || .5) * W).strength(.22))
+    .force('y',         d3.forceY(d => (CP[d.gk]?.y || .5) * H).strength(.22))
+    .force('collision', d3.forceCollide(d => nr(d) + 4));
 
   const drag = d3.drag()
     .on('start', (e, d) => { if (!e.active) sim.alphaTarget(.3).restart(); d.fx = d.x; d.fy = d.y; })
@@ -1842,11 +1818,11 @@ function initKnowledgeGraph(domainList, synapsData = { nodes: [], edges: [] }) {
       .attr('x1', d => d.source.x).attr('y1', d => d.source.y)
       .attr('x2', d => d.target.x).attr('y2', d => d.target.y);
     node
-      .attr('cx', d => Math.max(6, Math.min(W - 6, d.x)))
-      .attr('cy', d => Math.max(6, Math.min(H - 6, d.y)));
-    halo
-      .attr('cx', d => Math.max(6, Math.min(W - 6, d.x)))
-      .attr('cy', d => Math.max(6, Math.min(H - 6, d.y)));
+      .attr('cx', d => Math.max(8, Math.min(W - 8, d.x)))
+      .attr('cy', d => Math.max(8, Math.min(H - 8, d.y)));
+    label
+      .attr('x', d => Math.max(8, Math.min(W - 8, d.x)))
+      .attr('y', d => Math.max(8, Math.min(H - 8, d.y)));
   }).restart();
 }
 
