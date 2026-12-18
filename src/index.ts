@@ -124,7 +124,10 @@ app.route("/api/synaps", synapsRoutes);
 
 // Helper: inject widget ke semua halaman yang sudah login
 function injectWidget(html: string): string {
-  return html.replace("</body>", '<script src="/assets/chatbot-widget.js"></script></body>');
+  return html.replace(
+    "</body>",
+    '<script src="/assets/chatbot-widget.js"></script><script src="/assets/module-nav.js"></script></body>'
+  );
 }
 
 app.get("/menu.html", requireAuthHtml, async (c) => {
