@@ -1657,8 +1657,8 @@ if (typeof L === 'undefined') { throw new Error('Leaflet library gagal dimuat');
   }
 
   const map = L.map('jabarMap', {scrollWheelZoom:false}).setView([-6.95, 107.9], 8);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
+  L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+    attribution: 'Tiles &copy; Esri',
     maxZoom: 13,
   }).addTo(map);
 

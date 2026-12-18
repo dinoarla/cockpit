@@ -604,8 +604,8 @@ function renderMap(metric) {
 
 window.addEventListener('load', () => {
   map = L.map('pelangganMap', {zoomControl:true}).setView([-7.05,107.7],8);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-    attribution:'© OpenStreetMap, © CARTO', maxZoom:14
+  L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+    attribution:'Tiles &copy; Esri', maxZoom:14
   }).addTo(map);
   renderMap('total');
   document.querySelectorAll('.map-btn').forEach(btn => {

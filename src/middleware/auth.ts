@@ -115,7 +115,7 @@ export async function securityHeaders(c: Context, next: Next) {
       "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com",
       "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
-      "img-src 'self' data: https://*.basemaps.cartocdn.com",
+      "img-src 'self' data: https://services.arcgisonline.com",
       "connect-src 'self'",
     ].join("; ")
   );
